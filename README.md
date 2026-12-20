@@ -41,11 +41,12 @@ games that version 1.2 never saw, and checks each of its findings on them.
    live since 23 November, 4.6% paid out; the curve said 6.8% and Kalshi
    4.8%. On lines up to one swing below the middle the curve now sits above Kalshi:
    72.0% against 66.2%, with 73.2% paying out.
-5. **The buying rule that led version 1.2 failed on new games; the main paper trial is not
-   separable from zero.** NFL unders at an edge over 3% returned -14.5% (-39.8% to +14.4%) on
+5. **The buying rule that led version 1.2 failed on new games; the main paper trial is
+   borderline.** NFL unders at an edge over 3% returned -14.5% (-39.8% to +14.4%) on
    28 later buys. The paper trial fixed in advance returned +5.2%
    (+0.0% to +10.9%) on 848 buys from 23 games, 92% of them
-   overs. NBA longshots and the old projection model kept doing worse than the sportsbooks.
+   overs: its range only just clears zero, in the same weeks NFL overs ran high. NBA longshots
+   and the old projection model kept doing worse than the sportsbooks.
 6. **Kalshi's NFL prices drifted toward the sportsbooks before the start; NBA prices did not.**
    Where the two disagreed by more than 3 cents and Kalshi's price then moved, it moved toward
    the books 67.1% of the time in the NFL (range 60.6% to 73.1%) and 50.4% in the
@@ -557,7 +558,7 @@ on the same contracts.
   NFL overs ran high against the sportsbooks (finding 4). The data cannot yet say whether the
   curve is right or the weeks were unusual.
 
-### 6. Buying rules: the version 1.2 lead failed, and the paper trials are not yet clear
+### 6. Buying rules: the version 1.2 lead failed, and the main paper trial is borderline
 
 The app was built to test whether the gap between Kalshi's price and the sportsbooks' chance
 could pay. Each rule below was tried on the whole Kalshi record after the fact, so the returns
@@ -600,10 +601,12 @@ prices count. Each order buys up to 10 contracts at the ask.
 | kalshi-nfl-unders-maker | NFL unders, edge over 3% at the maker fee, within 1 swing | 2026-11-23 | 92 | 20 | 0% | -14.9% (-31.8% to +3.0%) |
 | kalshi-nfl-skewed-2sd | NFL, either side, edge over 3% after the taker fee, within 2 swings (Log-Normal yards curve) | 2026-11-23 | 1,429 | 20 | 98% | +3.0% (-3.3% to +9.6%) |
 
-- **The main trial is up but not clear of zero:** +5.2% (range +0.0% to +10.9%) on 848 buys
-  from 23 games. It has passed the number of buys it was meant to collect before being judged,
-  and the verdict is not proven. 92% of its buys were overs: it began on the old curve and has
-  run on the new one since 23 November, so it no longer tests quite the rule it started with.
+- **The main trial is up, and its range only just clears zero:** +5.2% (range
+  +0.0% to +10.9%, where the low end rounds to zero) on 848 buys from 23 games. It has
+  passed the number of buys it was meant to collect before being judged. 92% of its buys were
+  overs, in the weeks NFL overs ran high against both markets (finding 9), and it began on the old
+  curve and has run on the new one since 23 November, so it no longer tests quite the rule it
+  started with. A range this close to zero, on 23 games, is not proof.
 - **The maker-fee unders trial is down:** -14.9% (range -31.8% to +3.0%) on
   92 buys from 20 games. It prices each order at the ask with the lower
   maker fee, a mix no real order gets: a resting order pays less than the ask but may never fill.
