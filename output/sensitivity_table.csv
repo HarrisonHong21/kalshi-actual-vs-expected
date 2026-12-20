@@ -1,7 +1,7 @@
 key,result,unit,games,full_sample,lowest_without_one_game,highest_without_one_game
-return_all,"Return from buying YES, all prices, both leagues",%,125,-0.08795934659261614,-0.09495074030281864,-0.08270838689193283
-return_under5,"Return from buying YES under 5c, both leagues",%,123,-0.34070974029696743,-0.37248390179855784,-0.3302726469760356
-midpoint_all,"Midpoint error as a share of money spent, both leagues",%,125,0.017311911158963016,0.01191363597724919,0.024165806842325277
-nba_under5_gap,NBA under 5c: actual minus expected,points,72,-0.004328899637243047,-0.008584672435105068,-0.003607673267326733
+return_all,"Return from buying YES, all prices, both leagues",%,185,-0.056478698077297496,-0.06078158394214479,-0.05286306965776186
+return_under5,"Return from buying YES under 5c, both leagues",%,183,-0.3677468150984425,-0.3916367952380669,-0.35969935790412255
+midpoint_all,"Midpoint error as a share of money spent, both leagues",%,185,-0.006939549740141791,-0.010600249616518115,-0.002675128719897278
+nba_under5_gap,NBA under 5c: actual minus expected,points,112,-0.005852112676056338,-0.008327389443651927,-0.0053730272596843615
 nfl_book_rare_gap,NFL contracts the book curve gave under 5%: actual minus expected,points,51,0.031471833265884264,0.028075010412328204,0.03284790543343012
-brier_gap,"Brier score, Kalshi minus book curve, both leagues",Brier,125,-2.689586395213984e-06,-0.0001412316789087099,5.321582063613898e-05
+brier_gap,"Brier score, Kalshi minus book curve, both leagues",Brier,131,-9.918663691965132e-06,-0.00014263741767161478,4.357480822076801e-05

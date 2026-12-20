@@ -197,23 +197,28 @@ summary { cursor: pointer; font-weight: 600; font-size: 0.95rem; width: fit-cont
 
 <main class="wrap">
   <ol class="findings">
-    <li><strong>No measurable gap between prices and outcomes.</strong> Every price band paid out within
-      {{pooled_gap_lowest}} to {{pooled_gap_highest}} points of what its price implied, and no band's 95% range
-      excludes zero. The data cannot rule out a gap of up to {{pooled_widest_bound}} points in a band.</li>
-    <li><strong>The loss was mostly the cost of trading.</strong> Buying YES on every contract at the quoted ask
+    <li><strong>No measurable gap across the whole record, but one in the newer games.</strong> Every price band
+      paid out within {{pooled_gap_lowest}} to {{pooled_gap_highest}} points of what its price implied, and no band's 95%
+      range excludes zero. On the {{later_kalshi_gap_games}} games since version 1.2, contracts paid out
+      {{later_kalshi_gap}} points more often than the midpoint said, led by the NFL.</li>
+    <li><strong>The loss was the cost of trading.</strong> Buying YES on every contract at the quoted ask
       would have returned {{return_all}} (95% range {{return_all_range}}). The half-spread and the fee, both known
-      before buying, were {{known_share_of_loss}} of that loss. This is a hypothetical return, not a trading record.</li>
+      before buying, came to {{known_costs_all}} of the money spent, more than the whole loss. This is a
+      hypothetical return, not a trading record.</li>
     <li><strong>It held when any one game was dropped.</strong> Leaving out each game in turn keeps the return
       between {{return_all_without_one_game}}.</li>
-    <li><strong>Sportsbooks priced NFL overs too high.</strong> Across {{nfl_props}} NFL props, the over's hit rate was
-      {{nfl_over_gap}} points off the books' de-vigged chance (95% range {{nfl_over_gap_range}}), led by
-      rushing yards ({{nfl_rushing_over_gap}}).</li>
+    <li><strong>The NFL overs finding did not hold.</strong> In the {{later_nfl_over_gap_games}} NFL games since
+      version 1.2, the over hit more often than the books said ({{later_nfl_over_gap}} points), so across all
+      {{nfl_props}} NFL props the gap is now {{nfl_over_gap}} (95% range {{nfl_over_gap_range}}). Rushing yards
+      still lean under ({{nfl_rushing_over_gap}}).</li>
     <li><strong>The app's Normal curve was too thin in the NFL's right tail.</strong> On yards lines 2+ swings
       above the middle, {{tail_actual}} paid out; the Normal curve said {{tail_normal}}, a Log-Normal curve
-      {{tail_lognormal}} and Kalshi {{tail_kalshi}}.</li>
-    <li><strong>One buying rule held up after the fact.</strong> NFL unders near the line at an edge over 3%
-      returned {{nfl_unders_return}} ({{nfl_unders_return_range}}) on {{nfl_unders_buys}} buys, but the rule was
-      found in this data. NBA overs ({{nba_overs_return}}) and NBA longshots ({{nba_longshots_return}}) lost.</li>
+      {{tail_lognormal}} and Kalshi {{tail_kalshi}}. On live prices since the app switched, the Log-Normal curve said
+      {{lognormal_far_curve}} and {{lognormal_far_actual}} paid out.</li>
+    <li><strong>The leading buying rule failed on new games.</strong> NFL unders near the line at an edge over 3%
+      returned {{later_nfl_unders}} on {{later_nfl_unders_count}} later buys. The main paper trial returned
+      {{trial_edge_3_return}} ({{trial_edge_3_range}}) on {{trial_edge_3_buys}} buys, {{trial_edge_3_overs}} of them
+      overs. NBA longshots kept losing ({{later_nba_longshots}}).</li>
   </ol>
 
   <div>
@@ -263,11 +268,11 @@ summary { cursor: pointer; font-weight: 600; font-size: 0.95rem; width: fit-cont
   <div class="wrap">
     <h2>What this does not show</h2>
     <ul>
-      <li>The sample is under seven weeks of one season. Only the bands from 20c up reach full credibility.</li>
+      <li>The sample is about {{weeks}} weeks of one season. Only the bands from 20c up reach full credibility.</li>
       <li>The games are the ones my app scanned. They are not a random sample of Kalshi.</li>
       <li>Returns are at prices on screen with an assumed order size. They are not trades, and real fills could be worse.</li>
       <li>Single-league, single-stat and single-rule results are exploratory. With this many comparisons, some ranges exclude zero by chance.</li>
-      <li>The buying rules were found in this data; only the paper trials are out of sample. Nothing here is betting advice.</li>
+      <li>The buying rules were found in this data; only the paper trials and the games after version 1.2 are out of sample, and both rest on about 20 NFL games. Nothing here is betting advice.</li>
     </ul>
     <p>Method, robustness checks, code and tests are on
       <a href="https://github.com/HarrisonHong21/kalshi-actual-vs-expected">GitHub</a>.

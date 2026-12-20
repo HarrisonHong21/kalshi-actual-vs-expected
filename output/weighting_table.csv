@@ -1,5 +1,5 @@
 key,result,unit,by_contract,each_player_game_equal,each_game_equal
-return_all,"Return from buying YES, all prices",%,-0.08795934659261614,-0.0816687821837037,-0.08690546852687031
-midpoint_all,"Midpoint error as a share of money spent, all prices",%,0.01731191115896302,0.006290328156807747,0.007674545193256104
-gap_all,"Actual minus expected, all contracts",points,-0.006802794843994701,-0.002440806170011964,-0.0031058889010624055
-gap_under5,"Actual minus expected, under 5c",points,-0.0010925833748133453,-0.002698797727183362,-0.0016178801665908344
+return_all,"Return from buying YES, all prices",%,-0.056478698077297516,-0.05212847644260919,-0.059140775706783236
+midpoint_all,"Midpoint error as a share of money spent, all prices",%,-0.006939549740141794,-0.01460124472784334,-0.010258919576254402
+gap_all,"Actual minus expected, all contracts",points,0.002726277372262772,0.005678244845698825,0.004141180053047528
+gap_under5,"Actual minus expected, under 5c",points,-0.002569152134696339,-0.004519083183587904,-0.0028097489174966407

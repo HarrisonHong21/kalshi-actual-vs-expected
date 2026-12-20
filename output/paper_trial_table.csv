@@ -1,5 +1,5 @@
-trial,rule,since,buys,games,contracts,return,return_low,return_high
-kalshi-edge-3,"NFL, either side, edge over 3% after the taker fee, within 1 swing of the books' middle",2026-11-10,56,3,560,0.24643874643874641,,
-kalshi-rush-unders,"The same, rushing-yards unders only",2026-11-10,11,3,110,0.7199017199017199,,
-kalshi-nfl-unders-maker,"NFL unders, edge over 3% at the maker fee, within 1 swing",2026-11-23,0,0,0,,,
-kalshi-nfl-skewed-2sd,"NFL, either side, edge over 3% after the taker fee, within 2 swings (Log-Normal yards curve)",2026-11-23,0,0,0,,,
+trial,rule,since,buys,games,contracts,overs,return,return_low,return_high
+kalshi-edge-3,"NFL, either side, edge over 3% after the taker fee, within 1 swing of the books' middle",2026-11-10,848,23,8295,0.9233490566037735,0.05239049639041856,0.00046433262790971237,0.10910088841942399
+kalshi-rush-unders,"The same, rushing-yards unders only",2026-11-10,12,4,120,0.0,0.6583747927031509,,
+kalshi-nfl-unders-maker,"NFL unders, edge over 3% at the maker fee, within 1 swing",2026-11-23,92,20,883,0.0,-0.14896004788268738,-0.31759796479226715,0.03004191301132919
+kalshi-nfl-skewed-2sd,"NFL, either side, edge over 3% after the taker fee, within 2 swings (Log-Normal yards curve)",2026-11-23,1429,20,13886,0.9755073477956613,0.029802569623075367,-0.03296114909201516,0.09608180299389907

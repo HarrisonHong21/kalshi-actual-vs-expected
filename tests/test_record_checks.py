@@ -151,3 +151,100 @@ def test_on_book_curve_keeps_one_version():
     df = pd.DataFrame({"model_version": [study.BOOK_CURVE_VERSION, "2026-11-23.1"], "x": [1, 2]})
     assert study.on_book_curve(df)["x"].tolist() == [1]
     assert len(study.on_book_curve(df.drop(columns="model_version"))) == 2
+
+
+def test_paper_trial_reports_the_share_of_overs():
+    rows = [kalshi_row("g1", 0.40, 0.61, "yes", 0.50, yes_size=10, logged_day="2026-11-12"),   # buys YES
+            kalshi_row("g2", 0.61, 0.40, "no", 0.50, no_size=10, logged_day="2026-11-12")]     # buys NO
+    row = rc.paper_trial_table(pd.DataFrame(rows), resamples=50).set_index("trial").loc["kalshi-edge-3"]
+    assert row["buys"] == 2
+    assert row["overs"] == pytest.approx(0.5)
+
+
+# ---------- the version 1.3 checks ----------
+
+def priced(game, yes_ask, no_ask, result, books_over=0.5, day="2026-11-10", league="NFL", stat="receivingYards",
+           line=60.5, middle=55.0, distance=0.5, version=study.BOOK_CURVE_VERSION, close=None, hour=18):
+    """One Kalshi row with every column study.prepare() reads, for a game on `day` (US Eastern)."""
+    kickoff = pd.Timestamp(f"{day}T{hour:02d}:00:00", tz="America/New_York").tz_convert("UTC")
+    return {"league": league, "event_id": game, "player": "A Player", "stat": stat, "line": line,
+            "middle": middle, "distance": distance, "yes_ask": yes_ask, "no_ask": no_ask, "result": result,
+            "books_over": books_over, "books_under": 1 - books_over, "model_version": version,
+            "close_yes_mid": close, "game_time": kickoff.isoformat(),
+            "logged_at": (kickoff - pd.Timedelta(hours=1)).isoformat()}
+
+
+def test_held_out_starts_the_day_after_the_last_version_1_2_game_in_each_league():
+    rows = pd.DataFrame([priced("a", 0.5, 0.51, "yes", day="2026-11-19"),
+                         priced("b", 0.5, 0.51, "yes", day="2026-11-20"),
+                         # 11:30 pm Eastern on 17 November is already the 18th in UTC: still a version 1.2 game
+                         priced("c", 0.5, 0.51, "yes", day="2026-11-17", league="NBA", hour=23),
+                         priced("d", 0.5, 0.51, "yes", day="2026-11-18", league="NBA")])
+    assert rc.held_out(rows).tolist() == [False, True, False, True]
+
+
+def test_holdout_table_scores_each_set_of_games_separately():
+    # Version 1.2 games: midpoint 50c and half pay out (gap 0). Later games: all pay out (gap +50 points).
+    rows = []
+    for g in range(12):
+        rows += [priced(f"old{g}", 0.51, 0.51, "yes"), priced(f"old{g}", 0.51, 0.51, "no")]
+        rows += [priced(f"new{g}", 0.51, 0.51, "yes", day="2026-12-05"),
+                 priced(f"new{g}", 0.51, 0.51, "yes", day="2026-12-05")]
+    raw = pd.DataFrame(rows)
+    table = rc.holdout_table(study.prepare(raw), raw, resamples=50).set_index("claim")
+    row = table.loc["Kalshi: paid out minus the midpoint, all contracts"]
+    assert row["v12_value"] == pytest.approx(0.0)
+    assert row["later_value"] == pytest.approx(0.5)
+    assert row["later_count"] == 24 and row["later_games"] == 12
+    assert row["verdict"] == "a gap appeared (range excludes zero)"
+    # no prop files given: the prop claims have nothing to score
+    assert table.loc["NFL props: over hit minus the books' chance", "verdict"] == "too few later games"
+
+
+@pytest.mark.parametrize("v12, later, games, verdict", [
+    ((-0.03, -0.06, -0.01), (-0.02, -0.04, -0.01), 20, "held (range excludes zero)"),
+    ((-0.03, -0.06, -0.01), (-0.01, -0.04, 0.02), 20, "same sign (range includes zero)"),
+    ((-0.03, -0.06, -0.01), (0.04, -0.01, 0.08), 20, "opposite sign (range includes zero)"),
+    ((-0.03, -0.06, -0.01), (0.04, 0.01, 0.08), 20, "reversed (range excludes zero)"),
+    ((0.00, -0.02, 0.01), (0.02, 0.01, 0.03), 20, "a gap appeared (range excludes zero)"),
+    ((0.00, -0.02, 0.01), (0.01, -0.01, 0.03), 20, "still no measurable gap"),
+    ((-0.03, -0.06, -0.01), (0.30, 0.30, 0.30), 1, "too few later games"),
+])
+def test_verdict(v12, later, games, verdict):
+    row = {"v12_value": v12[0], "v12_low": v12[1], "v12_high": v12[2],
+           "later_value": later[0], "later_low": later[1], "later_high": later[2], "later_games": games}
+    assert rc._verdict(row) == verdict
+
+
+def test_yards_curve_table_splits_nfl_yards_by_curve_version():
+    rows = [priced("g1", 0.31, 0.71, "yes", books_over=0.25),
+            priced("g2", 0.31, 0.71, "no", books_over=0.40, version=rc.NEW_CURVE_VERSION, day="2026-12-05"),
+            priced("g3", 0.31, 0.71, "no", stat="receptions"),                  # not a yards stat
+            priced("g4", 0.31, 0.71, "no", league="NBA", stat="points")]       # not the NFL
+    table = rc.yards_curve_table(study.prepare(pd.DataFrame(rows)), resamples=50).set_index("curve")
+    assert table["contracts"].tolist() == [1, 1]
+    assert table.loc["Normal (to 22 November)", "book_expected"] == pytest.approx(0.25)
+    assert table.loc["Log-Normal (from 23 November)", "book_expected"] == pytest.approx(0.40)
+    assert table.loc["Log-Normal (from 23 November)", "kalshi_expected"] == pytest.approx(0.30)
+
+
+def test_closing_table_counts_moves_toward_the_books():
+    # Every scan midpoint is 50c (YES ask 51c, NO ask 51c).
+    rows = [priced("g1", 0.51, 0.51, "yes", books_over=0.60, close=0.55),   # books above, close moved up: toward
+            priced("g1", 0.51, 0.51, "no", books_over=0.60, close=0.45),    # books above, close moved down: away
+            priced("g2", 0.51, 0.51, "yes", books_over=0.52, close=0.60),   # books within 3c: not a disagreement
+            priced("g2", 0.51, 0.51, "no", books_over=0.40, close=0.50),    # close didn't move
+            priced("g3", 0.51, 0.51, "no", books_over=0.40)]                # no close saved: left out
+    row = rc.closing_table(study.prepare(pd.DataFrame(rows)), resamples=50).iloc[0]
+    assert row["contracts"] == 4
+    assert row["moves"] == 2
+    assert row["toward_books"] == pytest.approx(0.5)
+    assert row["brier_scan"] == pytest.approx(0.25)
+    assert row["brier_close"] == pytest.approx((0.45 ** 2 + 0.45 ** 2 + 0.4 ** 2 + 0.5 ** 2) / 4)
+    assert row["brier_books"] == pytest.approx((0.4 ** 2 + 0.6 ** 2 + 0.48 ** 2 + 0.4 ** 2) / 4)
+
+
+def test_new_checks_skip_data_without_versions_or_closes():
+    df = study.prepare(pd.DataFrame([priced("g1", 0.51, 0.51, "yes")]).drop(columns=["model_version", "close_yes_mid"]))
+    assert rc.yards_curve_table(df).empty
+    assert rc.closing_table(df).empty

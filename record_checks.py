@@ -1,5 +1,7 @@
 """The rest of the app's pre-game record: sportsbook prices on player props, pick'em lines, the
-old projection model, rules for buying Kalshi contracts, and how the book curve handles far tails.
+old projection model, rules for buying Kalshi contracts, how the book curve handles far tails
+(on the old curve and, live, on the new one), Kalshi's closing prices, and every version 1.2
+finding worked out again on the games played since.
 
 study.py calls these functions; nothing here runs on its own. The inputs are the app's two prop
 files (one row per player prop, with the sportsbooks' de-vigged chance of the over at the books'
@@ -8,8 +10,9 @@ reads.
 
 Every range is a 95% range from resampling whole games, as in study.py. Many of the groups below
 were picked after looking at results (the rules for buying Kalshi contracts most of all), so a
-range that excludes zero is weaker evidence than it looks. Only the paper trials are out of
-sample: their rules were frozen on a start date and only later prices count.
+range that excludes zero is weaker evidence than it looks. Two things are out of sample: the
+paper trials, whose rules were frozen on a start date so only later prices count, and the games
+played after version 1.2, which its findings never saw.
 """
 import math
 from statistics import NormalDist
@@ -38,6 +41,7 @@ STAT_NAMES = {
 # scored at Kalshi's own settlement.
 TRIAL_CONTRACTS = 10
 TRIAL_MAX_HOURS = 6
+MIN_GAMES = 10   # fewer games than this get no range (paper trials) or no verdict (held-out games)
 TRIALS = [
     {"key": "kalshi-edge-3", "league": "NFL", "since": "2026-11-10", "stats": None, "sides": None,
      "max_distance": 1.0, "maker": False,
@@ -52,6 +56,16 @@ TRIALS = [
      "max_distance": 2.0, "maker": False,
      "rule": "NFL, either side, edge over 3% after the taker fee, within 2 swings (Log-Normal yards curve)"},
 ]
+
+# Version 1.2 analysed games up to these dates (US Eastern). Every later game is held out: the
+# version 1.2 findings were made without its result, so it is a fair test of them.
+V12_LAST_GAME = {"NFL": "2026-11-19", "NBA": "2026-11-17"}
+IN_V12, HELD_OUT = "Version 1.2 games", "Later games"
+# The app's book curve from 23 November 2026: Log-Normal for yards instead of Normal.
+NEW_CURVE_VERSION = "2026-11-23.1"
+# Closing check: a contract counts as one where the books and Kalshi disagreed when the books'
+# chance and Kalshi's midpoint at the scan were more than this far apart.
+DISAGREE_MIN = 0.03
 
 PROPS_COLUMNS = ["event_id", "player", "game_time", "logged_at", "stat", "line", "market_over", "model_over",
                  "result", "actual", "underdog_line", "underdog_market_over", "underdog_model_over",
@@ -290,11 +304,12 @@ def paper_trial_table(raw, resamples=study.RESAMPLES, seed=study.SEED):
         part["profit"] = part["contracts"] * part["paid"] - part["cost"]
         row = {"trial": trial["key"], "rule": trial["rule"], "since": trial["since"], "buys": len(part),
                "games": part["game_id"].nunique(), "contracts": int(part["contracts"].sum()),
+               "overs": (part["side"] == "over").mean() if len(part) else np.nan,
                "return": np.nan, "return_low": np.nan, "return_high": np.nan}
         if len(part):
             ret, low, high = _ratio_with_range(part, "profit", "cost", resamples, seed)
             row["return"] = ret
-            if row["games"] >= 10:
+            if row["games"] >= MIN_GAMES:
                 row["return_low"], row["return_high"] = low, high
         rows.append(row)
     return pd.DataFrame(rows)
@@ -334,6 +349,146 @@ def tail_table(df, resamples=study.RESAMPLES, seed=study.SEED):
     return pd.DataFrame(rows)
 
 
+def yards_curve_table(df, resamples=study.RESAMPLES, seed=study.SEED):
+    """NFL yards contracts by distance from the books' middle, once for the rows priced on the
+    old Normal curve and once for the rows priced live on the Log-Normal curve that replaced it.
+    The two sets are different games, so this compares how each curve did where it was used,
+    not the two curves on the same contracts. `df` is study.prepare()'s table."""
+    if "model_version" not in df:
+        return pd.DataFrame()
+    nfl_yards = df[(df["league"] == "NFL") & df["stat"].isin(YARDS) & df["midpoint"].notna()]
+    tables = []
+    for curve, version in [("Normal (to 22 November)", study.BOOK_CURVE_VERSION),
+                           ("Log-Normal (from 23 November)", NEW_CURVE_VERSION)]:
+        part = nfl_yards[nfl_yards["model_version"].astype(str) == version]
+        if part.empty:
+            continue
+        table = study.distance_table(part, resamples, seed)
+        table.insert(0, "curve", curve)
+        tables.append(table)
+    return pd.concat(tables, ignore_index=True) if tables else pd.DataFrame()
+
+
+def held_out(table):
+    """True for each row whose game came after the last game version 1.2 analysed in its league."""
+    day = pd.to_datetime(table["game_time"], utc=True).dt.tz_convert("America/New_York").dt.strftime("%Y-%m-%d")
+    return day > table["league"].map(V12_LAST_GAME)
+
+
+# (claim, unit, where it comes from, what to pick out of that table)
+HOLDOUT_CLAIMS = [
+    ("Kalshi: paid out minus the midpoint, all contracts", "points", "kalshi_gap", None),
+    ("NFL Kalshi: paid out minus the midpoint", "points", "kalshi_gap", "NFL"),
+    ("NBA Kalshi: paid out minus the midpoint", "points", "kalshi_gap", "NBA"),
+    ("Return from buying YES on every contract at the ask", "%", "yes_return", None),
+    ("NFL props: over hit minus the books' chance", "points", "over_bias", ("NFL", "All stats")),
+    ("NFL rushing-yards props: over hit minus the books' chance", "points", "over_bias", ("NFL", "Rushing yards")),
+    ("NBA points props: over hit minus the books' chance", "points", "over_bias", ("NBA", "Points")),
+    ("NFL rule: edge over 3%, within 1 swing, both sides", "%", "rule",
+     ("NFL", "Edge over 3%, within 1 swing, both sides")),
+    ("NFL rule: the same, unders only", "%", "rule", ("NFL", "Edge over 3%, within 1 swing, unders")),
+    ("NFL rule: the same, rushing-yards unders only", "%", "rule",
+     ("NFL", "Edge over 3%, within 1 swing, rushing-yards unders")),
+    ("NBA rule: edge over 3%, within 1 swing, overs", "%", "rule", ("NBA", "Edge over 3%, within 1 swing, overs")),
+    ("NBA: every YES at 15c or less", "%", "rule", ("NBA", "Every YES at 15c or less")),
+    ("Old projection model minus the books (Brier)", "Brier", "model", "NFL"),
+]
+
+
+def holdout_table(df, raw, props=None, resamples=study.RESAMPLES, seed=study.SEED):
+    """Each version 1.2 finding worked out again on the games version 1.2 used and on the games
+    played since, which it never saw. `df` is study.prepare()'s table and `raw` the Kalshi rows.
+    Kalshi rules are scored with the chance the app gave at the time, so later NFL games use the
+    new curve: a rule's result there tests the rule as the app now runs it."""
+    df = df[df["midpoint"].notna()].assign(one=1.0)
+    df["gap"] = df["happened"] - df["midpoint"]
+    df["spent"] = df["yes_ask"] + df["yes_ask"].map(study.fee_per_contract)
+    df["profit"] = df["happened"] - df["spent"]
+    results = {}
+    for period, later in [(IN_V12, False), (HELD_OUT, True)]:
+        part = df[held_out(df) == later]
+        found = {}
+        if len(part):
+            found["kalshi_gap"] = (*_ratio_with_range(part, "gap", "one", resamples, seed), len(part),
+                                   part["game_id"].nunique())
+            found["yes_return"] = (*_ratio_with_range(part, "profit", "spent", resamples, seed), len(part),
+                                   part["game_id"].nunique())
+            for league, sub in part.groupby("league", sort=False):
+                found[("kalshi_gap", league)] = (*_ratio_with_range(sub, "gap", "one", resamples, seed), len(sub),
+                                                 sub["game_id"].nunique())
+        rules = backtest_table(raw[held_out(raw) == later], resamples, seed)
+        for _, r in rules.iterrows():
+            found[("rule", r["league"], r["rule"])] = (r["return"], r["return_low"], r["return_high"], r["buys"], r["games"])
+        if props is not None:
+            some = props[held_out(props) == later]
+            if len(some):
+                for _, r in over_bias_table(some, resamples, seed).iterrows():
+                    found[("over_bias", r["league"], r["stat"])] = (r["gap"], r["gap_low"], r["gap_high"], r["props"], r["games"])
+                for _, r in model_accuracy_table(some, resamples, seed).iterrows():
+                    found[("model", r["league"])] = (r["model_minus_books"], r["difference_low"], r["difference_high"],
+                                                     r["props"], r["games"])
+        results[period] = found
+
+    rows = []
+    for claim, unit, source, pick in HOLDOUT_CLAIMS:
+        key = source if pick is None else (source, *pick) if isinstance(pick, tuple) else (source, pick)
+        row = {"claim": claim, "unit": unit}
+        for period, prefix in [(IN_V12, "v12"), (HELD_OUT, "later")]:
+            value, low, high, count, games = results[period].get(key, (np.nan,) * 5)
+            row.update({f"{prefix}_value": value, f"{prefix}_low": low, f"{prefix}_high": high,
+                        f"{prefix}_count": count, f"{prefix}_games": games})
+        row["verdict"] = _verdict(row)
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def _verdict(row):
+    """How the later games compare with version 1.2. Where version 1.2 found no measurable gap,
+    the question is whether one appeared; where it found one, whether the later games point the
+    same way. Fewer than MIN_GAMES later games say too little to judge, as in the paper trials."""
+    if pd.isna(row["later_value"]) or row["later_games"] < MIN_GAMES:
+        return "too few later games"
+    later_clear = row["later_low"] > 0 or row["later_high"] < 0
+    if row["v12_low"] <= 0 <= row["v12_high"]:
+        return "a gap appeared (range excludes zero)" if later_clear else "still no measurable gap"
+    if np.sign(row["later_value"]) == np.sign(row["v12_value"]):
+        return "held (range excludes zero)" if later_clear else "same sign (range includes zero)"
+    return "reversed (range excludes zero)" if later_clear else "opposite sign (range includes zero)"
+
+
+def closing_table(df, resamples=study.RESAMPLES, seed=study.SEED):
+    """Kalshi's midpoint at the scan against its midpoint in the last 15 minutes before the start,
+    for contracts with a saved close. Brier scores for the books' curve, Kalshi at the scan and
+    Kalshi at the close; and, where the books and Kalshi disagreed by more than DISAGREE_MIN and
+    Kalshi's price then moved, how often it moved toward the books."""
+    if "close_yes_mid" not in df:
+        return pd.DataFrame()
+    part = df[df["midpoint"].notna() & pd.to_numeric(df["close_yes_mid"], errors="coerce").notna()].copy()
+    if part.empty:
+        return pd.DataFrame()
+    part["close"] = pd.to_numeric(part["close_yes_mid"])
+    part["one"] = 1.0
+    part["books_sq"] = (part["books_over"] - part["happened"]) ** 2
+    part["scan_sq"] = (part["midpoint"] - part["happened"]) ** 2
+    part["close_sq"] = (part["close"] - part["happened"]) ** 2
+    part["scan_minus_books"] = part["scan_sq"] - part["books_sq"]
+    rows = []
+    for league, sub in part.groupby("league", sort=False):
+        diff, low, high = _ratio_with_range(sub, "scan_minus_books", "one", resamples, seed)
+        moved = sub[((sub["books_over"] - sub["midpoint"]).abs() > DISAGREE_MIN) & (sub["close"] != sub["midpoint"])].copy()
+        moved["toward"] = (np.sign(moved["close"] - moved["midpoint"])
+                           == np.sign(moved["books_over"] - moved["midpoint"])).astype(float)
+        toward = _ratio_with_range(moved, "toward", "one", resamples, seed) if len(moved) else (np.nan,) * 3
+        rows.append({"league": league, "contracts": len(sub), "games": sub["game_id"].nunique(),
+                     "first_game": pd.to_datetime(sub["game_time"], utc=True).dt.tz_convert("America/New_York").min().date().isoformat(),
+                     "brier_books": sub["books_sq"].mean(), "brier_scan": sub["scan_sq"].mean(),
+                     "brier_close": sub["close_sq"].mean(),
+                     "scan_minus_books": diff, "scan_minus_books_low": low, "scan_minus_books_high": high,
+                     "moves": len(moved), "moves_games": moved["game_id"].nunique(),
+                     "toward_books": toward[0], "toward_books_low": toward[1], "toward_books_high": toward[2]})
+    return pd.DataFrame(rows)
+
+
 # ---------- for the README ----------
 
 def _pct(x, signed=False):
@@ -352,7 +507,38 @@ def _return_text(r):
     return f"{_pct(r['return'], signed=True)} ({_pct(r['return_low'], signed=True)} to {_pct(r['return_high'], signed=True)})"
 
 
-def record_numbers(over_bias, pickem, model, backtest, trials, tails):
+SAMPLE_NOUN = {"kalshi_gap": "contracts", "yes_return": "contracts", "over_bias": "props", "rule": "buys",
+               "model": "props"}
+
+
+def _in_unit(value, low, high, unit):
+    """A value and its 95% range as text, in the unit the claim is measured in."""
+    if pd.isna(value):
+        return "none"
+    if unit == "points":
+        text = study._signed(value * 100)
+    elif unit == "%":
+        text = _pct(value, signed=True)
+    else:
+        text = f"{value:+.3f}"
+    if pd.isna(low):
+        return text
+    if unit == "points":
+        return f"{text} ({study._span(low, high)})"
+    if unit == "%":
+        return f"{text} ({_pct(low, signed=True)} to {_pct(high, signed=True)})"
+    return f"{text} ({low:+.3f} to {high:+.3f})"
+
+
+def _later_sample(r):
+    if pd.isna(r["later_count"]):
+        return "none"
+    noun = SAMPLE_NOUN[next(source for claim, _, source, _ in HOLDOUT_CLAIMS if claim == r["claim"])]
+    count, games = int(r["later_count"]), int(r["later_games"])
+    return f"{count:,} {noun if count != 1 else noun[:-1]}, {games} game{'s' if games != 1 else ''}"
+
+
+def record_numbers(over_bias, pickem, model, backtest, trials, tails, holdout=None, yards=None, closing=None):
     """Key figures as text, checked against the README like study.key_numbers()."""
     n = {}
 
@@ -371,6 +557,8 @@ def record_numbers(over_bias, pickem, model, backtest, trials, tails):
                 n[f"{key}_props_games"] = f"{r['games']}"
                 n[f"{key}_over_gap"] = study._signed(r["gap"] * 100)
                 n[f"{key}_over_gap_range"] = study._span(r["gap_low"], r["gap_high"])
+        all_stats = over_bias[over_bias["stat"] == "All stats"]
+        n["props_games"] = f"{int(all_stats['games'].sum())}"
         for league, stat, key in [("NFL", "Rushing yards", "nfl_rushing"), ("NFL", "Receiving yards", "nfl_receiving"),
                                   ("NBA", "Points", "nba_points")]:
             r = row(over_bias, league=league, stat=stat)
@@ -415,13 +603,60 @@ def record_numbers(over_bias, pickem, model, backtest, trials, tails):
                 n[f"{key}_buys"] = f"{r['buys']:,}"
                 n[f"{key}_games"] = f"{r['games']}"
     if trials is not None and len(trials):
-        for key in ["kalshi-edge-3", "kalshi-rush-unders"]:
+        for key in ["kalshi-edge-3", "kalshi-rush-unders", "kalshi-nfl-unders-maker", "kalshi-nfl-skewed-2sd"]:
             r = row(trials, trial=key)
             if r is not None and r["buys"]:
                 short = key.replace("kalshi-", "").replace("-", "_")
-                n[f"trial_{short}_buys"] = f"{r['buys']}"
+                n[f"trial_{short}_buys"] = f"{r['buys']:,}"
                 n[f"trial_{short}_games"] = f"{r['games']}"
                 n[f"trial_{short}_return"] = _pct(r["return"], signed=True)
+                n[f"trial_{short}_overs"] = f"{r['overs'] * 100:.0f}%"
+                if pd.notna(r["return_low"]):
+                    n[f"trial_{short}_range"] = f"{_pct(r['return_low'], signed=True)} to {_pct(r['return_high'], signed=True)}"
+    if holdout is not None and len(holdout):
+        keys = {"Kalshi: paid out minus the midpoint, all contracts": "kalshi_gap",
+                "NFL Kalshi: paid out minus the midpoint": "nfl_kalshi_gap",
+                "NBA Kalshi: paid out minus the midpoint": "nba_kalshi_gap",
+                "Return from buying YES on every contract at the ask": "yes_return",
+                "NFL props: over hit minus the books' chance": "nfl_over_gap",
+                "NFL rushing-yards props: over hit minus the books' chance": "nfl_rushing_over_gap",
+                "NFL rule: edge over 3%, within 1 swing, both sides": "nfl_edge",
+                "NFL rule: the same, unders only": "nfl_unders",
+                "NBA rule: edge over 3%, within 1 swing, overs": "nba_overs",
+                "NBA: every YES at 15c or less": "nba_longshots",
+                "Old projection model minus the books (Brier)": "model"}
+        for _, r in holdout.iterrows():
+            key = keys.get(r["claim"])
+            if key is None or pd.isna(r["later_value"]):
+                continue
+            n[f"v12_{key}"] = _in_unit(r["v12_value"], r["v12_low"], r["v12_high"], r["unit"])
+            n[f"later_{key}"] = _in_unit(r["later_value"], r["later_low"], r["later_high"], r["unit"])
+            n[f"later_{key}_count"] = f"{int(r['later_count']):,}"
+            n[f"later_{key}_games"] = f"{int(r['later_games'])}"
+    if yards is not None and len(yards):
+        for curve, prefix in [("Normal (to 22 November)", "normal"), ("Log-Normal (from 23 November)", "lognormal")]:
+            for band, key in [("2+ above", "far"), ("0-1 below", "below")]:
+                r = row(yards, curve=curve, distance_band=band)
+                if r is not None:
+                    n[f"{prefix}_{key}_actual"] = _pct(r["actual"])
+                    n[f"{prefix}_{key}_kalshi"] = _pct(r["kalshi_expected"])
+                    n[f"{prefix}_{key}_curve"] = _pct(r["book_expected"])
+                    n[f"{prefix}_{key}_kalshi_gap"] = _gap_text(r, "kalshi_gap")
+                    n[f"{prefix}_{key}_curve_gap"] = _gap_text(r, "book_gap")
+                    n[f"{prefix}_{key}_contracts"] = f"{r['contracts']:,}"
+        live = yards[yards["curve"] == "Log-Normal (from 23 November)"]
+        if len(live):
+            n["lognormal_games"] = f"{live['games'].max()}"
+    if closing is not None and len(closing):
+        for _, r in closing.iterrows():
+            key = r["league"].lower()
+            n[f"{key}_close_contracts"] = f"{r['contracts']:,}"
+            n[f"{key}_close_games"] = f"{r['games']}"
+            n[f"{key}_close_moves"] = f"{r['moves']:,}"
+            n[f"{key}_close_toward"] = _pct(r["toward_books"])
+            n[f"{key}_close_toward_range"] = f"{_pct(r['toward_books_low'])} to {_pct(r['toward_books_high'])}"
+            n[f"{key}_close_scan_minus_books"] = (f"{study._signed(r['scan_minus_books'], 4)} "
+                                                  f"({r['scan_minus_books_low']:+.4f} to {r['scan_minus_books_high']:+.4f})")
     if tails is not None and len(tails):
         for source, key in [("Normal book curve", "normal"), ("Log-Normal curve", "lognormal"), (study.KALSHI, "kalshi")]:
             r = row(tails, source=source)
@@ -432,7 +667,7 @@ def record_numbers(over_bias, pickem, model, backtest, trials, tails):
     return n
 
 
-def record_markdown(over_bias, pickem, model, backtest, trials, tails):
+def record_markdown(over_bias, pickem, model, backtest, trials, tails, holdout=None, yards=None, closing=None):
     """The record tables for the README, as Markdown."""
     tables = {}
     if over_bias is not None and len(over_bias):
@@ -460,11 +695,37 @@ def record_markdown(over_bias, pickem, model, backtest, trials, tails):
              for _, r in backtest.iterrows()])
     if trials is not None and len(trials):
         tables["Paper trials (out of sample)"] = study._md(
-            ["Trial", "Rule", "Since", "Buys", "Games", "Return (95% range)"],
-            [[r["trial"], r["rule"], r["since"], r["buys"], r["games"], _return_text(r)] for _, r in trials.iterrows()])
+            ["Trial", "Rule", "Since", "Buys", "Games", "Overs", "Return (95% range)"],
+            [[r["trial"], r["rule"], r["since"], f"{r['buys']:,}", r["games"],
+              "none" if pd.isna(r["overs"]) else f"{r['overs'] * 100:.0f}%", _return_text(r)]
+             for _, r in trials.iterrows()])
     if tails is not None and len(tails):
         tables["NFL yards lines 2+ swings above the middle"] = study._md(
             ["Source", "Contracts", "Games", "Paid out", "Source said", "Gap in points (95% range)"],
             [[r["source"], f"{r['contracts']:,}", r["games"], _pct(r["actual"]), _pct(r["expected"]), _gap_text(r)]
              for _, r in tails.iterrows()])
+    if holdout is not None and len(holdout):
+        tables["Version 1.2 findings on the games played since"] = study._md(
+            ["Claim", "Version 1.2 games", "Later games", "Later sample", "Verdict"],
+            [[r["claim"], _in_unit(r["v12_value"], r["v12_low"], r["v12_high"], r["unit"]),
+              _in_unit(r["later_value"], r["later_low"] if r["later_games"] >= MIN_GAMES else np.nan,
+                       r["later_high"], r["unit"]),
+              _later_sample(r), r["verdict"]] for _, r in holdout.iterrows()])
+    if yards is not None and len(yards):
+        tables["NFL yards lines on the old and new curves"] = study._md(
+            ["Curve", "Line against the books' middle", "Contracts", "Games", "Paid out", "Kalshi midpoint said",
+             "Curve said", "Kalshi gap in points (95% range)", "Curve gap in points (95% range)"],
+            [[r["curve"], r["distance_band"], f"{r['contracts']:,}", r["games"], _pct(r["actual"]),
+              _pct(r["kalshi_expected"]), _pct(r["book_expected"]), _gap_text(r, "kalshi_gap"), _gap_text(r, "book_gap")]
+             for _, r in yards.iterrows()])
+    if closing is not None and len(closing):
+        tables["Kalshi's closing prices"] = study._md(
+            ["League", "Contracts", "Games", "First game", "Brier, books' curve", "Brier, Kalshi at the scan",
+             "Brier, Kalshi at the close", "Kalshi at the scan minus books (95% range)",
+             "Moves after a disagreement", "Moved toward the books (95% range)"],
+            [[r["league"], f"{r['contracts']:,}", r["games"], r["first_game"], f"{r['brier_books']:.4f}",
+              f"{r['brier_scan']:.4f}", f"{r['brier_close']:.4f}",
+              f"{study._signed(r['scan_minus_books'], 4)} ({r['scan_minus_books_low']:+.4f} to {r['scan_minus_books_high']:+.4f})",
+              f"{r['moves']:,}", f"{_pct(r['toward_books'])} ({_pct(r['toward_books_low'])} to {_pct(r['toward_books_high'])})"]
+             for _, r in closing.iterrows()])
     return "\n\n".join(f"## {title}\n\n{table}" for title, table in tables.items()) + "\n" if tables else ""

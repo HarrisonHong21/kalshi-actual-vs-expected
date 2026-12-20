@@ -848,6 +848,7 @@ def key_numbers(df, quality, bands, costs, accuracy, rare, distance, sensitivity
         "nba_games": str(df[df["league"] == "NBA"]["game_id"].nunique()),
         "player_games": f"{df.groupby(['game_id', 'player']).ngroups:,}",
         "period": f"{first.day} {first:%B} to {last.day} {last:%B %Y}",
+        "weeks": f"{round(((last - first).days + 1) / 7)}",
         "nfl_median_hours_before": f"{median_hours['NFL']:.1f}",
         "nba_median_hours_before": f"{median_hours['NBA']:.1f}",
         "fresh_share": f"{with_midpoint['fresh'].mean() * 100:.0f}%",
@@ -877,9 +878,9 @@ def key_numbers(df, quality, bands, costs, accuracy, rare, distance, sensitivity
         "return_all_range": _span(cost_all["return_low"], cost_all["return_high"], "%"),
         "half_spread_all": _pct(cost_all["lost_to_half_spread"]),
         "fee_all": _pct(cost_all["lost_to_fee"]),
-        "midpoint_all": _pct(cost_all["lost_to_midpoint"]),
+        "midpoint_all": _pct(cost_all["lost_to_midpoint"], signed=True),
         "midpoint_all_range": _span(cost_all["lost_to_midpoint_low"], cost_all["lost_to_midpoint_high"], "%"),
-        "known_share_of_loss": f"{(cost_all['lost_to_half_spread'] + cost_all['lost_to_fee']) / -cost_all['return'] * 100:.0f}%",
+        "known_costs_all": _pct(cost_all["lost_to_half_spread"] + cost_all["lost_to_fee"]),
         "return_under5": _pct(cost_under5["return"], signed=True),
         "half_spread_under5": _pct(cost_under5["lost_to_half_spread"]),
         "return_80_up": _pct(cost_80["return"], signed=True),
@@ -984,6 +985,8 @@ def markdown_tables(quality, bands, costs, accuracy, rare, distance, sensitivity
               ("Settled yes or no", "settled_yes_or_no"), ("No price to sell YES, so no midpoint", "no_price_to_sell"),
               ("In the analysis", "in_the_analysis"), ("Duplicate tickers", "duplicate_tickers"),
               ("Book-curve version stamped on the rows", "book_curve_versions"),
+              ("Priced on the newer curve (kept for prices, left out of curve comparisons)",
+               "left_out_of_curve_comparisons"),
               ("Games", "games"), ("Player-games", "player_games"),
               ("First game", "first_game"), ("Last game", "last_game")]
     by_league = quality.set_index("league")
@@ -1055,8 +1058,8 @@ def write_summary_pdf(n, charts, path):
                 f"{n['return_all']} ({n['return_all_range']}). Of each dollar spent, {n['half_spread_all']} went "
                 f"to the half-spread, {n['fee_all']} to the fee on a "
                 f"{ORDER_SIZE}-contract order, and {n['midpoint_all']} ({n['midpoint_all_range']}) to the midpoint "
-                f"being too high. The half-spread and fee, both known before buying, were "
-                f"{n['known_share_of_loss']} of the loss. Longshots cost the most: under 5 cents the half-spread "
+                f"being wrong, which cannot be told apart from zero. The half-spread and fee, both known before "
+                f"buying, came to {n['known_costs_all']} of the money spent. Longshots cost the most: under 5 cents the half-spread "
                 f"alone took {n['half_spread_under5']} and the return was {n['return_under5']}, against "
                 f"{n['return_80_up']} at 80 cents and up. Dropping any one game leaves the overall return in the "
                 f"range {n['return_all_without_one_game']}.",
@@ -1076,18 +1079,18 @@ def write_summary_pdf(n, charts, path):
 
     # The rest of the record (record_checks.py), when the prop files were given.
     record = []
-    if "nfl_over_gap" in n and "nfl_unders_return" in n:
+    # (needs games after version 1.2, so the made-up sample data skips it)
+    if "nfl_over_gap" in n and "later_nfl_over_gap" in n:
         record = [Paragraph(
-            f"<b>4-7. The rest of the record.</b> Sportsbooks priced NFL overs too high: across {n['nfl_props']} "
-            f"props, the over's hit rate minus the books' de-vigged chance was {n['nfl_over_gap']} points "
-            f"({n['nfl_over_gap_range']}), led by rushing yards ({n['nfl_rushing_over_gap']}). On NFL yards lines "
-            f"2+ swings above the middle, {n['tail_actual']} paid out against {n['tail_normal']} on the app's "
-            f"Normal curve and {n['tail_lognormal']} on a Log-Normal one, so the app now uses Log-Normal. "
-            f"Buying NFL unders near the line at an edge over 3% returned {n['nfl_unders_return']} "
-            f"({n['nfl_unders_return_range']}) on {n['nfl_unders_buys']} buys, but that rule was found in this "
-            f"data; its frozen paper trial covers 3 games. NBA overs ({n['nba_overs_return']}), NBA longshots "
-            f"({n['nba_longshots_return']}) and the old projection model (Brier {n['brier_projection_model']} "
-            f"against {n['brier_sportsbooks']}) did worse than the sportsbooks' own prices.", body), Spacer(1, 8)]
+            f"<b>4-9. What held up on newer games.</b> Version 1.2 found NFL overs priced too high, but in the "
+            f"{n['later_nfl_over_gap_games']} NFL games since, overs beat the books' chance by {n['later_nfl_over_gap']} "
+            f"points; across all NFL props the gap is now {n['nfl_over_gap']} ({n['nfl_over_gap_range']}). The NFL "
+            f"unders rule that led version 1.2 returned {n.get('later_nfl_unders', 'n/a')} on "
+            f"{n.get('later_nfl_unders_count', 'n/a')} later buys; NBA longshots kept losing. On live prices the "
+            f"app's Log-Normal curve fixed the far NFL tail: {n.get('lognormal_far_actual', 'n/a')} paid out and the "
+            f"curve said {n.get('lognormal_far_curve', 'n/a')}. The main paper trial returned "
+            f"{n.get('trial_edge_3_return', 'n/a')} ({n.get('trial_edge_3_range', 'too few games for a range')}) on "
+            f"{n.get('trial_edge_3_buys', 'n/a')} buys.", body), Spacer(1, 8)]
 
     story = [
         Paragraph("Do Kalshi prices match what happened?", title),
@@ -1095,11 +1098,13 @@ def write_summary_pdf(n, charts, path):
         Paragraph(f"An actual-versus-expected study of {n['contracts']} settled player-prop contracts from "
                   f"{n['games']} NFL and NBA games, {n['period']}. {AUTHOR}.", byline),
         Spacer(1, 9),
-        Paragraph(f"<b>Bottom line.</b> The data shows no measurable gap between Kalshi's prices and outcomes. "
-                  f"Measured at the midpoint between the buy and sell price, contracts paid out within a few "
-                  f"points of what the price implied, and what a buyer would have lost was mostly the half-spread and the fee. "
-                  f"With only {n['games']} games, a gap of up to {n['pooled_widest_bound']} points in a price band "
-                  f"cannot be ruled out, so every result is reported with a range.", body),
+        Paragraph(f"<b>Bottom line.</b> Measured at the midpoint between the buy and sell price, Kalshi contracts "
+                  f"paid out within a few points of what the price implied across the whole record, and what a buyer "
+                  f"would have lost was the half-spread and the fee. A gap of up to {n['pooled_widest_bound']} points in "
+                  f"a price band cannot be ruled out"
+                  + (f", and in the {n['later_kalshi_gap_games']} games since the last version contracts paid out "
+                     f"{n['later_kalshi_gap']} points more often than the midpoint said." if "later_kalshi_gap" in n else "."),
+                  body),
         Spacer(1, 10),
         findings,
         *record,
@@ -1107,9 +1112,9 @@ def write_summary_pdf(n, charts, path):
                   "results are Kalshi's settlements. The price bands and return formula were chosen at the first "
                   "look at the data and other checks came later; only the paper trials were fixed in advance. "
                   "Every 95% range comes from resampling whole games, because one "
-                  "player's contracts in a game win or lose together. The sportsbook curve was set from earlier "
-                  "seasons and not changed during the sample. "
-                  "<b>Limits.</b> Under seven weeks of one season; games I chose to scan; contracts settled "
+                  "player's contracts in a game win or lose together. Comparisons with the sportsbook curve use only "
+                  "prices from the curve set from earlier seasons; the app's newer curve is checked separately. "
+                  f"<b>Limits.</b> About {n['weeks']} weeks of one season; games I chose to scan; contracts settled "
                   "part-way are left out of the price study. Returns are back-tests and paper trades at quoted "
                   "prices, not trades. Not betting advice. "
                   "The analysis code is covered by tests.", small),
@@ -1273,12 +1278,15 @@ def main(argv=None):
     tails = record_checks.tail_table(df)
     trials = record_checks.paper_trial_table(raw)
     backtest = record_checks.backtest_table(raw)
-    over_bias = pickem = model = None
+    yards = record_checks.yards_curve_table(df)
+    closing = record_checks.closing_table(df)
+    over_bias = pickem = model = props = None
     if args.nfl_props and args.nba_props:
         props = record_checks.load_props({"NFL": args.nfl_props, "NBA": args.nba_props})
         over_bias = record_checks.over_bias_table(props)
         pickem = record_checks.pickem_table(props)
         model = record_checks.model_accuracy_table(props)
+    holdout = record_checks.holdout_table(df, raw, props)
 
     print("\n\nOVERALL ACCURACY (Brier score, lower is better)\n")
     print(show_accuracy(accuracy))
@@ -1304,7 +1312,10 @@ def main(argv=None):
                          ("OLD PROJECTION MODEL AGAINST THE SPORTSBOOKS (Brier)", model),
                          ("KALSHI BUYING RULES ON THE WHOLE RECORD (in-sample)", backtest),
                          ("PAPER TRIALS (out of sample)", trials),
-                         ("NFL YARDS LINES 2+ SWINGS ABOVE THE MIDDLE", tails)]:
+                         ("NFL YARDS LINES 2+ SWINGS ABOVE THE MIDDLE", tails),
+                         ("VERSION 1.2 FINDINGS ON THE GAMES PLAYED SINCE", holdout),
+                         ("NFL YARDS LINES ON THE OLD AND NEW CURVES", yards),
+                         ("KALSHI'S CLOSING PRICES", closing)]:
         if table is not None and len(table):
             print(f"\n\n{title} (as fractions)\n")
             print(table.round(3).to_string(index=False))
@@ -1319,7 +1330,8 @@ def main(argv=None):
                         ("tolerance_table", tolerance), ("rare_same_contracts_table", rare_same),
                         ("exclusion_table", exclusions), ("hurdle_table", hurdle),
                         ("over_bias_table", over_bias), ("pickem_table", pickem), ("model_accuracy_table", model),
-                        ("backtest_table", backtest), ("paper_trial_table", trials), ("tail_table", tails)]:
+                        ("backtest_table", backtest), ("paper_trial_table", trials), ("tail_table", tails),
+                        ("holdout_table", holdout), ("yards_curve_table", yards), ("closing_table", closing)]:
         if table is None or table.empty:
             continue
         table.to_csv(out / "output" / f"{name}.csv", index=False)
@@ -1330,12 +1342,13 @@ def main(argv=None):
     numbers = key_numbers(df, quality, bands, costs, accuracy, rare, distance, sensitivity, order_sizes, weighting,
                           tolerance, rare_same, exclusions)
     numbers.update(hurdle_numbers(hurdle))
-    numbers.update(record_checks.record_numbers(over_bias, pickem, model, backtest, trials, tails))
+    numbers.update(record_checks.record_numbers(over_bias, pickem, model, backtest, trials, tails,
+                                                holdout, yards, closing))
     (out / "output" / "key_numbers.json").write_text(json.dumps(numbers, indent=2) + "\n")
     (out / "output" / "tables.md").write_text(
         markdown_tables(quality, bands, costs, accuracy, rare, distance, sensitivity, order_sizes, weighting,
                         tolerance, rare_same, exclusions) + "\n" + hurdle_markdown(hurdle) + "\n"
-        + record_checks.record_markdown(over_bias, pickem, model, backtest, trials, tails))
+        + record_checks.record_markdown(over_bias, pickem, model, backtest, trials, tails, holdout, yards, closing))
     write_summary_pdf(numbers, out / "charts", out / "one_page_summary.pdf")
     print(f"\nSaved tables to {out / 'output'}, charts to {out / 'charts'} and {out / 'one_page_summary.pdf'}")
 

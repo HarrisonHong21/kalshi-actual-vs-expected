@@ -303,7 +303,7 @@ def test_whole_study_runs_on_the_made_up_sample_data(tmp_path):
                 "--out", str(tmp_path)])
     for name in ["output/band_table.csv", "output/cost_table.csv", "output/accuracy_table.csv",
                  "output/over_bias_table.csv", "output/pickem_table.csv", "output/model_accuracy_table.csv",
-                 "output/backtest_table.csv", "output/tail_table.csv",
+                 "output/backtest_table.csv", "output/tail_table.csv", "output/holdout_table.csv",
                  "output/rare_table.csv", "output/distance_table.csv", "output/sensitivity_table.csv",
                  "output/order_size_table.csv", "output/key_numbers.json", "output/tables.md",
                  "charts/actual_vs_expected.png", "charts/cost_split.png", "charts/kalshi_vs_book_curve.png",
