@@ -771,8 +771,9 @@ the version 1.2 findings, and the rows priced since are counted in the data chec
   are scored at their value, and file writes are safe when a scan and a grading pass overlap.
 - **Guardrails for any future automation.** Orders are recorded in dry-run mode by default, with
   a 5-minute freshness check on the odds, a guard against placing the same order twice, caps per
-  player, game and day, and a kill switch. No real order has been placed.
-- **Tests.** The app's own 63 offline tests pass.
+  player, game and day, and a kill switch that stays on unless it is explicitly turned off. No real
+  order has been placed.
+- **Tests.** The app's own 64 offline tests pass.
 
 ## Limits
 
